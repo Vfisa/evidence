@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { listTablesSql, nativeListTablesSql, qualifyTableName } from './index';
+import {
+	connectionSchemaAllowlist,
+	connectionWarehouseType,
+	listTablesSql,
+	nativeListTablesSql,
+	qualifyTableName
+} from './index';
 import type {
 	BigQueryConnectionConfig,
 	ClickHouseConnectionConfig,
@@ -7,7 +13,8 @@ import type {
 	SqlServerConnectionConfig,
 	DatabricksConnectionConfig,
 	RedshiftConnectionConfig,
-	AthenaConnectionConfig
+	AthenaConnectionConfig,
+	KeboolaConnectionConfig
 } from './types';
 
 const bq = (extra: Partial<BigQueryConnectionConfig> = {}): BigQueryConnectionConfig => ({
@@ -293,6 +300,60 @@ describe('nativeListTablesSql (logged-in org, no connection.yaml)', () => {
 		expect(() => nativeListTablesSql('bigquery', [])).toThrow(/dataset allowlist/);
 		expect(nativeListTablesSql('bigquery', ['a', 'b'])).toContain(
 			'`a`.INFORMATION_SCHEMA.TABLES UNION ALL'
+		);
+	});
+});
+
+const kbc = (extra: Partial<KeboolaConnectionConfig> = {}): KeboolaConnectionConfig => ({
+	type: 'keboola',
+	backend: 'snowflake',
+	queryServiceUrl: 'https://query.keboola.com',
+	token: { value: 't' },
+	branchId: '1',
+	workspaceId: '2',
+	buckets: [],
+	timeoutMs: 1000,
+	...extra
+});
+
+describe('keboola', () => {
+	it('speaks the project backend dialect', () => {
+		expect(connectionWarehouseType(kbc())).toBe('snowflake');
+		expect(connectionWarehouseType(kbc({ backend: 'bigquery' }))).toBe('bigquery');
+		expect(connectionWarehouseType(bq())).toBe('bigquery');
+	});
+
+	it('scopes metadata to the configured buckets', () => {
+		expect(connectionSchemaAllowlist(kbc({ buckets: ['in.c-main'] }))).toEqual(['in.c-main']);
+		expect(connectionSchemaAllowlist(kbc({ backend: 'bigquery', buckets: ['in.c-main'] }))).toEqual(
+			['in_c_main']
+		);
+		expect(connectionSchemaAllowlist(bq())).toEqual(['my_dataset']);
+		expect(connectionSchemaAllowlist(null)).toEqual([]);
+	});
+
+	it('lists Snowflake bucket tables as quoted names', () => {
+		expect(listTablesSql(kbc({ buckets: ['in.c-main', "o'dd"] }))).toBe(
+			`SELECT '"' || TABLE_SCHEMA || '"."' || TABLE_NAME || '"' AS "name" FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA IN ('in.c-main', 'o''dd') ORDER BY "name"`
+		);
+		expect(listTablesSql(kbc())).toContain(`WHERE TABLE_SCHEMA <> 'INFORMATION_SCHEMA'`);
+	});
+
+	it('lists BigQuery tables per bucket dataset and needs buckets', () => {
+		expect(listTablesSql(kbc({ backend: 'bigquery', buckets: ['in.c-main', 'out.c-x'] }))).toBe(
+			"SELECT CONCAT('`', table_schema, '`.`', table_name, '`') AS name FROM `in_c_main`.INFORMATION_SCHEMA.TABLES UNION ALL SELECT CONCAT('`', table_schema, '`.`', table_name, '`') AS name FROM `out_c_x`.INFORMATION_SCHEMA.TABLES ORDER BY name"
+		);
+		expect(() => listTablesSql(kbc({ backend: 'bigquery' }))).toThrow(/needs `buckets:`/);
+	});
+
+	it('qualifies a bare name only with a single configured bucket', () => {
+		expect(qualifyTableName('orders', kbc({ buckets: ['in.c-crm'] }))).toBe('"in.c-crm"."orders"');
+		expect(qualifyTableName('orders', kbc({ backend: 'bigquery', buckets: ['in.c-crm'] }))).toBe(
+			'`in_c_crm`.`orders`'
+		);
+		expect(qualifyTableName('orders', kbc({ buckets: ['a', 'b'] }))).toBe('orders');
+		expect(qualifyTableName('"in.c-crm"."orders"', kbc({ buckets: ['x'] }))).toBe(
+			'"in.c-crm"."orders"'
 		);
 	});
 });

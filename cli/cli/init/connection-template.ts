@@ -10,7 +10,7 @@
  * here (see cli/connection/load-config.ts) — keep this set in sync with it.
  */
 
-import type { WarehouseType } from '@evidence/core/sql-dialect';
+import type { ConnectionType } from '@evidence/core/connectors/connection-schema';
 
 export const INIT_WAREHOUSES = [
 	'snowflake',
@@ -23,7 +23,8 @@ export const INIT_WAREHOUSES = [
 	'cube',
 	'redshift',
 	'motherduck',
-	'athena'
+	'athena',
+	'keboola'
 ] as const;
 
 export type InitWarehouse = (typeof INIT_WAREHOUSES)[number];
@@ -182,6 +183,21 @@ token: "<token>" # MotherDuck service/access token (MotherDuck UI: Settings -> A
 # schemas: ["<schema>"] # allowlist of schemas exposed to the schema browser, optional
 `;
 
+const KEBOOLA_TEMPLATE = `# Keboola Query Service connector. Docs: https://docs.evidence.dev/direct-connectors/keboola
+# Inside a Keboola data app with Storage access, \`type: keboola\` is enough: every
+# other field falls back to the variables the app is given (KBC_URL, KBC_TOKEN or
+# STORAGE_API_TOKEN_PATH, BRANCH_ID, WORKSPACE_ID or KBC_WORKSPACE_MANIFEST_PATH, QUERY_SERVICE_URL).
+type: keboola
+# backend: auto # auto (asks the Storage API), snowflake or bigquery
+# For local development, point at a project and workspace:
+# kbc_url: https://connection.<stack>.keboola.com
+# token: \${KBC_TOKEN} # project-wide Storage API token
+# branch_id: "<numeric branch id>"
+# workspace_id: "<numeric workspace id>"
+# buckets: ["in.c-main"] # tables cataloged for validation and \`evidence tables\`, required on BigQuery
+# timeout_seconds: 300
+`;
+
 const TEMPLATES: Record<InitWarehouse, string> = {
 	snowflake: SNOWFLAKE_TEMPLATE,
 	bigquery: BIGQUERY_TEMPLATE,
@@ -193,7 +209,8 @@ const TEMPLATES: Record<InitWarehouse, string> = {
 	cube: CUBE_TEMPLATE,
 	redshift: REDSHIFT_TEMPLATE,
 	motherduck: MOTHERDUCK_TEMPLATE,
-	athena: ATHENA_TEMPLATE
+	athena: ATHENA_TEMPLATE,
+	keboola: KEBOOLA_TEMPLATE
 };
 
 /** Returns the connection.yaml scaffold for a supported warehouse type. */
@@ -212,7 +229,7 @@ export function parseWarehouse(value: string): InitWarehouse | null {
 		: null;
 }
 
-// Compile-time guard: every InitWarehouse must be a valid warehouse type.
-type _AssertSubset = InitWarehouse extends WarehouseType ? true : never;
+// Compile-time guard: every InitWarehouse must be a type the connection loader resolves.
+type _AssertSubset = InitWarehouse extends ConnectionType ? true : never;
 const _assert: _AssertSubset = true;
 void _assert;

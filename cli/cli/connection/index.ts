@@ -13,6 +13,13 @@ import { executeDatabricksQuery } from './databricks';
 import { executePostgresQuery } from './postgres';
 import { executeMotherduckQuery } from './motherduck';
 import { executeAthenaQuery } from './athena';
+import { executeKeboolaQuery } from './keboola';
+import {
+	bucketToBigQueryDataset,
+	keboolaSchemaAllowlist
+} from '@evidence/core/connectors/keboola/credentials';
+import { schemaAllowlist } from '@evidence/core/connectors/schema-allowlist';
+import type { WarehouseType } from '@evidence/core/sql-dialect';
 import { managedTableNamesSql } from '@evidence/core/metadata/managed-catalog';
 import { escapeRedshiftStringLiteral } from '@evidence/core/sql-dialect/common';
 import type { ConnectionConfig, QueryResult } from './types';
@@ -47,6 +54,8 @@ export async function executeQuery(sql: string, config: ConnectionConfig): Promi
 			return executeMotherduckQuery(sql, config);
 		case 'athena':
 			return executeAthenaQuery(sql, config);
+		case 'keboola':
+			return executeKeboolaQuery(sql, config);
 		default:
 			// Belt-and-braces: a future ConnectionConfig variant added without a
 			// matching branch should fail loudly here rather than silently
@@ -55,6 +64,22 @@ export async function executeQuery(sql: string, config: ConnectionConfig): Promi
 				`Unsupported connection type: ${JSON.stringify((config as { type?: unknown }).type)}`
 			);
 	}
+}
+
+/**
+ * The SQL dialect a connection speaks. Equal to `config.type` for every
+ * warehouse except Keboola, whose Query Service passes SQL to the project's
+ * backend unchanged — so dialect, metadata and components treat it as that backend.
+ */
+export function connectionWarehouseType(config: ConnectionConfig): WarehouseType {
+	return config.type === 'keboola' ? config.backend : config.type;
+}
+
+/** Schemas (or BigQuery datasets) the metadata loader introspects for this connection. */
+export function connectionSchemaAllowlist(config: ConnectionConfig | null | undefined): string[] {
+	if (!config) return [];
+	if (config.type === 'keboola') return keboolaSchemaAllowlist(config.backend, config.buckets);
+	return schemaAllowlist(config.type, config);
 }
 
 /**
@@ -69,6 +94,8 @@ export function listTablesSql(config: ConnectionConfig | null): string {
 		return managedTableNamesSql();
 	}
 	switch (config.type) {
+		case 'keboola':
+			return keboolaListTablesSql(config.backend, config.buckets);
 		case 'snowflake':
 			return 'SHOW TABLES';
 		case 'bigquery': {
@@ -229,6 +256,30 @@ export function nativeListTablesSql(mode: WarehouseMode, schemaAllowlist: string
 	}
 }
 
+// Keboola tables live in bucket schemas (`in.c-main`) whose names contain dots,
+// so names come back quoted and ready to paste into SQL.
+function keboolaListTablesSql(backend: 'snowflake' | 'bigquery', buckets: string[]): string {
+	const quote = (v: string) => `'${v.replaceAll("'", "''")}'`;
+	if (backend === 'bigquery') {
+		if (buckets.length === 0) {
+			throw new Error(
+				'Listing Keboola tables on BigQuery needs `buckets:` in connection.yaml (e.g. buckets: ["in.c-main"]).'
+			);
+		}
+		return `${buckets
+			.map((b) => {
+				const dataset = bucketToBigQueryDataset(b).replaceAll('`', '');
+				return `SELECT CONCAT('\`', table_schema, '\`.\`', table_name, '\`') AS name FROM \`${dataset}\`.INFORMATION_SCHEMA.TABLES`;
+			})
+			.join(' UNION ALL ')} ORDER BY name`;
+	}
+	const filter =
+		buckets.length > 0
+			? `TABLE_SCHEMA IN (${buckets.map(quote).join(', ')})`
+			: `TABLE_SCHEMA <> 'INFORMATION_SCHEMA'`;
+	return `SELECT '"' || TABLE_SCHEMA || '"."' || TABLE_NAME || '"' AS "name" FROM INFORMATION_SCHEMA.TABLES WHERE ${filter} ORDER BY "name"`;
+}
+
 // Shared by Fabric and SQL Server. Schema-qualified since both expose more than dbo.
 function tsqlListTablesSql(schemas: string[]): string {
 	const base =
@@ -252,6 +303,15 @@ export function qualifyTableName(
 	schema?: string | null
 ): string {
 	if (!config) return name;
+	if (config.type === 'keboola') {
+		// Qualify a bare name only when one bucket is configured; otherwise it is ambiguous.
+		if (name.includes('.') || name.includes('"') || name.includes('`')) return name;
+		const bucket = schema || (config.buckets.length === 1 ? config.buckets[0] : undefined);
+		if (!bucket) return name;
+		return config.backend === 'bigquery'
+			? `\`${bucketToBigQueryDataset(bucket)}\`.\`${name}\``
+			: `"${bucket}"."${name}"`;
+	}
 	if (config.type === 'bigquery') {
 		// If the user already passed a qualified name, leave it alone.
 		if (name.includes('.') || name.includes('`')) return name;

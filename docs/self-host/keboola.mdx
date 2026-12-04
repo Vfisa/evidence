@@ -1,0 +1,102 @@
+---
+title: 'Self Host as a Keboola data app'
+sidebarTitle: 'Keboola'
+description: 'Run Evidence as a Keboola Python/JS data app that queries Keboola Storage live.'
+---
+
+A Keboola [Python/JS data app](https://help.keboola.com/data-apps/) runs `evidence serve` behind Keboola's sign-in, and the [Keboola connector](/direct-connectors/keboola) queries the app's own workspace. Data is live: there is no build step and no redeploy to refresh it.
+
+Keboola clones the project's Git repository into `/app` and expects a `keboola-config/` folder that installs and starts the app.
+
+<Steps>
+  <Step title="Add connection.yaml">
+    ```yaml filename="connection.yaml"
+    type: keboola
+    ```
+
+    Remove `connection.yaml` from `.gitignore` and commit it; it holds no secrets.
+  </Step>
+  <Step title="Install the Evidence binary">
+    ```bash filename="keboola-config/setup.sh"
+    #!/bin/bash
+    set -Eeuo pipefail
+
+    # Set EVIDENCE_VERSION to a release that includes the Keboola connector,
+    # or EVIDENCE_BINARY_URL to a Linux build of your own.
+    case "$(uname -m)" in
+      x86_64) target=linux-x64 ;;
+      aarch64 | arm64) target=linux-arm64 ;;
+      *) echo "unsupported architecture: $(uname -m)" >&2; exit 1 ;;
+    esac
+    if [ -n "${EVIDENCE_BINARY_URL:-}" ]; then
+      url="$EVIDENCE_BINARY_URL"
+    elif [ -n "${EVIDENCE_VERSION:-}" ]; then
+      url="https://gaamozau3jchzs3r.public.blob.vercel-storage.com/cli/v${EVIDENCE_VERSION}/evidence-${target}"
+    else
+      echo "Set EVIDENCE_VERSION or EVIDENCE_BINARY_URL in the data app's secrets." >&2
+      exit 1
+    fi
+
+    mkdir -p /app/.bin
+    curl -fsSL "$url" -o /app/.bin/evidence
+    chmod +x /app/.bin/evidence
+    /app/.bin/evidence --version
+    ```
+  </Step>
+  <Step title="Start the server">
+    `evidence serve` binds to localhost only, so Keboola's sign-in is the only way in and Evidence's own HTTP Basic Auth isn't needed.
+
+    ```ini filename="keboola-config/supervisord/services/app.conf"
+    [program:app]
+    command=/app/.bin/evidence serve --host 127.0.0.1 --port 3000 --no-open
+    directory=/app
+    autostart=true
+    autorestart=true
+    stdout_logfile=/dev/stdout
+    stdout_logfile_maxbytes=0
+    stderr_logfile=/dev/stderr
+    stderr_logfile_maxbytes=0
+    ```
+  </Step>
+  <Step title="Route traffic">
+    Keboola sends traffic to port 8888, and checks the app at startup with a `POST /`, which Evidence pages don't accept. Answer that check in nginx:
+
+    ```nginx filename="keboola-config/nginx/sites/default.conf"
+    server {
+        listen 8888;
+        server_name _;
+
+        location = / {
+            if ($request_method = POST) {
+                return 200;
+            }
+            proxy_pass http://127.0.0.1:3000;
+            proxy_set_header Host $host;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+        }
+
+        location / {
+            proxy_pass http://127.0.0.1:3000;
+            proxy_set_header Host $host;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+        }
+    }
+    ```
+  </Step>
+  <Step title="Create the data app">
+    In Keboola: **Data Apps → Create Data App → Python/JS**, and point it at the repository.
+
+    - **Advanced Settings → Storage Access**: turn it on. Don't add writable tables.
+    - **Authentication**: pick an identity provider or a password. Every signed-in viewer can query any table in the project (see the [connector warning](/direct-connectors/keboola#inside-a-keboola-data-app)).
+    - **Secrets**: `EVIDENCE_VERSION` or `EVIDENCE_BINARY_URL` (required by `setup.sh`), and optionally `EVIDENCE_TELEMETRY_DISABLED` = `1`.
+
+    Deploy. The first start downloads the binary; later starts reuse the same steps.
+  </Step>
+</Steps>
+
+## Notes
+
+- The app sleeps after its idle timeout and wakes on the next visit. Keboola gives it a new workspace on every redeploy; the connector reads the workspace ID at each query, so nothing needs updating.
+- Keboola's row-level security isn't supported yet: viewers see what the workspace sees.

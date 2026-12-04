@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
@@ -297,6 +297,39 @@ describe('loadConnectionConfig', () => {
 				validBody.replace('server: sql.octocorp.example', 'server: "Server=sql;Database=dw"')
 			);
 			await expect(loadConnectionConfig(workDir)).rejects.toThrow(/server/);
+		});
+	});
+
+	describe('keboola', () => {
+		afterEach(() => {
+			vi.unstubAllEnvs();
+		});
+
+		it('resolves a bare `type: keboola` from the data app variables', async () => {
+			vi.stubEnv('KBC_TOKEN', 'tok-env');
+			vi.stubEnv('BRANCH_ID', '101');
+			vi.stubEnv('WORKSPACE_ID', '202');
+			vi.stubEnv('QUERY_SERVICE_URL', 'https://query.keboola.com');
+			await writeYaml(`type: keboola\nbackend: snowflake\nbuckets: ["in.c-main"]\n`);
+			expect(await loadConnectionConfig(workDir)).toEqual({
+				type: 'keboola',
+				backend: 'snowflake',
+				queryServiceUrl: 'https://query.keboola.com',
+				token: { value: 'tok-env' },
+				branchId: '101',
+				workspaceId: '202',
+				buckets: ['in.c-main'],
+				timeoutMs: 300_000
+			});
+		});
+
+		it('prefixes resolution errors with the file name', async () => {
+			vi.stubEnv('KBC_TOKEN', '');
+			vi.stubEnv('STORAGE_API_TOKEN_PATH', '');
+			await writeYaml(`type: keboola\nbackend: snowflake\n`);
+			await expect(loadConnectionConfig(workDir)).rejects.toThrow(
+				/^connection\.yaml: Keboola: no Storage API token/
+			);
 		});
 	});
 

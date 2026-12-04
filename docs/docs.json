@@ -791,7 +791,8 @@
               "self-host/vercel",
               "self-host/render",
               "self-host/fly",
-              "self-host/railway"
+              "self-host/railway",
+              "self-host/keboola"
             ]
           },
           {
@@ -807,7 +808,8 @@
               "direct-connectors/cube",
               "direct-connectors/redshift",
               "direct-connectors/athena",
-              "direct-connectors/motherduck"
+              "direct-connectors/motherduck",
+              "direct-connectors/keboola"
             ]
           },
           {

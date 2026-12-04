@@ -16,8 +16,12 @@ import {
 	ensureSessionResolved,
 	clearSessionCache
 } from '$lib/auth/credentials.server';
-import { loadConnectionConfig, executeQuery as executeDirectQuery } from '$cli/connection';
-import { schemaAllowlist } from '@evidence/core/connectors/schema-allowlist';
+import {
+	loadConnectionConfig,
+	executeQuery as executeDirectQuery,
+	connectionSchemaAllowlist,
+	connectionWarehouseType
+} from '$cli/connection';
 import { getProjectCwd } from '$lib/server/project-cwd';
 import {
 	queryNative,
@@ -61,8 +65,8 @@ export async function resolveConnection(
 ): Promise<{ connectionType: WarehouseType | null; schemaAllowlist: string[] }> {
 	if (connectionConfig) {
 		return {
-			connectionType: connectionConfig.type,
-			schemaAllowlist: schemaAllowlist(connectionConfig.type, connectionConfig)
+			connectionType: connectionWarehouseType(connectionConfig),
+			schemaAllowlist: connectionSchemaAllowlist(connectionConfig)
 		};
 	}
 	const org = await storedLoginWarehouse();
@@ -98,13 +102,15 @@ export async function runQuery(sql: string): Promise<RunQueryResult> {
 		try {
 			const result = await executeDirectQuery(sql, connectionConfig);
 			const source =
-				connectionConfig.type === 'snowflake'
-					? 'Snowflake'
-					: connectionConfig.type === 'bigquery'
-						? 'BigQuery'
-						: connectionConfig.type === 'fabric'
-							? 'Microsoft Fabric'
-							: undefined;
+				connectionConfig.type === 'keboola'
+					? 'Keboola'
+					: connectionConfig.type === 'snowflake'
+						? 'Snowflake'
+						: connectionConfig.type === 'bigquery'
+							? 'BigQuery'
+							: connectionConfig.type === 'fabric'
+								? 'Microsoft Fabric'
+								: undefined;
 			return { rows: result.rows, columns: result.columns, source };
 		} catch (e) {
 			return {

@@ -14,9 +14,9 @@ evidence init my-project
 evidence init my-project --warehouse snowflake
 ```
 
-| Option        | Description                                                                                                                                |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `--warehouse` | Scaffold a `connection.yaml` for a direct warehouse connection: `snowflake` or `bigquery`. See [Connecting a Warehouse](/cli/connections). |
+| Option        | Description                                                                                                                                                                                                                                                      |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--warehouse` | Scaffold a `connection.yaml` for a direct warehouse connection: `snowflake`, `bigquery`, `clickhouse`, `fabric`, `sqlserver`, `databricks`, `postgres`, `cube`, `redshift`, `motherduck`, `athena` or `keboola`. See [Connecting a Warehouse](/cli/connections). |
 
 Without `--warehouse`, the project uses the managed Evidence Warehouse. With it, the CLI writes a `connection.yaml` (gitignored) so queries run directly against your own warehouse.
 

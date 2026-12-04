@@ -1,0 +1,115 @@
+---
+title: 'Keboola'
+description: 'Query Keboola Storage through the Keboola Query Service, natively inside a Keboola data app.'
+---
+
+The Keboola connector runs Evidence queries through the [Keboola Query Service](https://help.keboola.com/data-apps/reference/) against a Keboola workspace. It works on projects with a Snowflake or BigQuery backend, and it is built for [Evidence running as a Keboola data app](/self-host/keboola): the app's workspace, branch and token are picked up automatically.
+
+## Connecting
+
+### Inside a Keboola data app
+
+Turn on **Storage access** in the data app (**Advanced Settings → Storage Access**) and redeploy. Then this is a complete `connection.yaml`:
+
+```yaml connection.yaml
+type: keboola
+```
+
+Every other setting falls back to a variable Keboola gives the app:
+
+| Setting             | Falls back to                                                                        |
+| ------------------- | ------------------------------------------------------------------------------------ |
+| `token`             | the file named by `STORAGE_API_TOKEN_PATH` (read before every query), then `KBC_TOKEN` |
+| `workspace_id`      | `workspaceId` in the file named by `KBC_WORKSPACE_MANIFEST_PATH`, then `WORKSPACE_ID` |
+| `branch_id`         | `BRANCH_ID`                                                                          |
+| `query_service_url` | `QUERY_SERVICE_URL`, then the Storage API index at `kbc_url`                         |
+| `kbc_url`           | `KBC_URL`                                                                            |
+| `backend: auto`     | the project's default backend, read once from the Storage API                       |
+
+<Warning>
+The data app's workspace can read **every table in the project**, and Evidence relays the SQL a viewer's browser sends. Anyone who can open the app can query any table, not only the ones on your pages. Restrict who can open the app, and don't add writable tables to an app that serves Evidence.
+</Warning>
+
+### Local development
+
+Point the CLI at a project and an existing workspace. The token must be project-wide; tokens limited to some buckets don't work with the Query Service.
+
+```yaml connection.yaml
+type: keboola
+kbc_url: https://connection.eu-central-1.keboola.com
+token: ${KBC_TOKEN}
+branch_id: "1234"
+workspace_id: "5678"
+buckets: ["in.c-main", "out.c-reporting"]
+```
+
+## Writing queries
+
+The Query Service passes SQL to the project's backend unchanged, so queries are written in that backend's dialect.
+
+<Tabs>
+  <Tab title="Snowflake">
+    Tables live in schemas named after their bucket. Quote both parts:
+
+    ```sql
+    select region, sum(amount) as total
+    from "in.c-main"."orders"
+    group by region
+    ```
+
+    Tables linked from another project (Data Catalog) need the database too: `"<DATABASE>"."in.c-shared"."orders"`.
+  </Tab>
+  <Tab title="BigQuery">
+    Each bucket is a dataset whose name replaces `.` and `-` with `_`. Use two parts, in backticks:
+
+    ```sql
+    select region, sum(amount) as total
+    from `in_c_main`.`orders`
+    group by region
+    ```
+
+    The Query Service returns `ARRAY` and `STRUCT` columns as text that isn't JSON, and reports an array by its element type. To use them as arrays or objects, wrap them in `to_json()`:
+
+    ```sql
+    select order_id, to_json(line_items) as line_items
+    from `in_c_main`.`orders`
+    ```
+  </Tab>
+</Tabs>
+
+Keboola tables are untyped by default, so every column is text. Charts then treat numbers as strings. Define column types on the table in Keboola, or cast in the query (`cast(amount as number)` on Snowflake, `cast(amount as numeric)` on BigQuery).
+
+## Configuration reference
+
+All fields are optional.
+
+<ResponseField name="backend" type="`auto` | `snowflake` | `bigquery`">
+  The project's Storage backend, which sets the SQL dialect. `auto` asks the Storage API once and needs `kbc_url`. Default: `auto`.
+</ResponseField>
+<ResponseField name="kbc_url" type="string">
+  Stack URL, e.g. `https://connection.eu-central-1.keboola.com`. Default: `KBC_URL`.
+</ResponseField>
+<ResponseField name="query_service_url" type="string">
+  Query Service URL. Default: `QUERY_SERVICE_URL`, else found in the Storage API index at `kbc_url`.
+</ResponseField>
+<ResponseField name="token" type="string">
+  Project-wide Storage API token. Default: the file named by `STORAGE_API_TOKEN_PATH`, else `KBC_TOKEN`.
+</ResponseField>
+<ResponseField name="branch_id" type="string">
+  Numeric branch ID. Default: `BRANCH_ID`.
+</ResponseField>
+<ResponseField name="workspace_id" type="string">
+  Numeric workspace ID. Default: the manifest at `KBC_WORKSPACE_MANIFEST_PATH`, else `WORKSPACE_ID`.
+</ResponseField>
+<ResponseField name="buckets" type="string[]">
+  Bucket IDs (e.g. `in.c-main`) whose tables Evidence catalogs: `evidence validate` checks pages against them and `evidence tables` lists them. Required on BigQuery, where table metadata is read per dataset. Default: `[]` (every schema the workspace can read, on Snowflake).
+</ResponseField>
+<ResponseField name="timeout_seconds" type="number">
+  How long to wait for a query before cancelling it. Default: `300`.
+</ResponseField>
+
+## Limitations
+
+- Every page view runs its queries in the workspace. Keep heavy work in Keboola transformations and query their output tables.
+- Evidence Studio doesn't support this connector; it runs in the CLI and in `evidence serve`.
+- Keboola [row-level security](https://help.keboola.com/storage/row-level-security/) isn't supported yet.
