@@ -18,6 +18,7 @@ import type { CubeCredentials } from '@evidence/core/connectors/cube/credentials
 import type { RedshiftCredentials } from '@evidence/core/connectors/redshift/credentials';
 import type { MotherduckCredentials } from '@evidence/core/connectors/motherduck/credentials';
 import type { AthenaCredentials } from '@evidence/core/connectors/athena/credentials';
+import type { KeboolaCredentials } from '@evidence/core/connectors/keboola/credentials';
 import type { Column } from '@evidence/core/user-components/interfaces/query-service';
 
 export type SnowflakeConnectionConfig = { type: 'snowflake' } & SnowflakeCredentials;
@@ -48,6 +49,10 @@ export type MotherDuckConnectionConfig = { type: 'motherduck' } & MotherduckCred
 
 export type AthenaConnectionConfig = { type: 'athena' } & AthenaCredentials;
 
+// Keboola Query Service. Speaks the project backend's SQL (`backend`), so the
+// dialect and metadata layers treat it as that warehouse — see connectionWarehouseType.
+export type KeboolaConnectionConfig = { type: 'keboola' } & KeboolaCredentials;
+
 export type ConnectionConfig =
 	| SnowflakeConnectionConfig
 	| BigQueryConnectionConfig
@@ -59,7 +64,8 @@ export type ConnectionConfig =
 	| CubeConnectionConfig
 	| RedshiftConnectionConfig
 	| MotherDuckConnectionConfig
-	| AthenaConnectionConfig;
+	| AthenaConnectionConfig
+	| KeboolaConnectionConfig;
 
 export type QueryColumn = Column;
 

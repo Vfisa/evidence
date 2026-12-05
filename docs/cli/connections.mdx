@@ -19,6 +19,7 @@ Add a `connection.yaml` to your project root only if you need one of these:
 - **No Evidence Studio account.** For example, you [self-host](/self-host) Evidence.
 - **Different credentials.** For example, a development database or your own warehouse role instead of your organization's.
 - **Offline work.** The CLI queries your warehouse directly from your machine, without going through Evidence Studio.
+- **Keboola.** The [Keboola connector](/direct-connectors/keboola) runs only from `connection.yaml`, for example in a [Keboola data app](/self-host/keboola); Evidence Studio can't hold a Keboola connection.
 
 <Note>
 If a `connection.yaml` is present, the CLI always uses it, even when you're logged in and your organization has a connection. If the file is invalid, queries fail with its error; the CLI does not fall back to your organization's connection. To use your organization's connection, delete the file.

@@ -420,6 +420,11 @@ async function maybeUploadCredentials(
 		// No connection.yaml → Evidence-managed; nothing to upload.
 		return;
 	}
+	if (config.type === 'keboola') {
+		// Evidence Studio has no Keboola warehouse; the connector runs only in the CLI.
+		console.log('  • connection.yaml uses Keboola, which Evidence Studio does not support.');
+		return;
+	}
 	if (config.type === 'bigquery' && config.authType === 'adc') {
 		console.log("  • connection.yaml uses ADC, which can't be uploaded.");
 		console.log('    Add a service-account key in Studio → Settings → Warehouse.');

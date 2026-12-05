@@ -15,6 +15,7 @@ import { dialectFor } from '@evidence/core/sql-dialect';
 import {
 	loadConnectionConfig,
 	executeQuery as executeDirectQuery,
+	connectionWarehouseType,
 	type ConnectionConfig
 } from './connection/index.ts';
 import { printResult, renderResult, fail, type OutputOptions, type ResultData } from './output.ts';
@@ -164,7 +165,7 @@ async function executeQueryEngine(sql: string, limit: number | null): Promise<Qu
 		const directSql =
 			limit === null
 				? sql.trim()
-				: dialectFor(connectionConfig.type).applyRowLimit(sql.trim(), limit);
+				: dialectFor(connectionWarehouseType(connectionConfig)).applyRowLimit(sql.trim(), limit);
 		return executeDirect(directSql, connectionConfig);
 	}
 
